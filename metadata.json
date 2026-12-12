@@ -1,0 +1,6 @@
+{
+  "name": "Zayn & Nora — Wedding Invitation",
+  "description": "An interactive luxury wedding invitation experience for Zayn and Nora.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
