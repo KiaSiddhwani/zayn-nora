@@ -6,7 +6,7 @@ import {
   useState,
 } from 'react';
 import gsap from 'gsap';
-import { ChevronDown, Globe, Heart } from 'lucide-react';
+import { ChevronDown, Heart } from 'lucide-react';
 import WelcomeSection from './WelcomeSection';
 import Part3Sections from './Part3Sections';
 import Part4Sections from './Part4Sections';
@@ -242,6 +242,7 @@ declare global {
             onReady?: (event: { target: YTPlayerInstance }) => void;
             onStateChange?: (event: YTPlayerEvent) => void;
             onError?: (event: YTPlayerEvent) => void;
+            onAutoplayBlocked?: (event: YTPlayerEvent) => void;
           };
         }
       ) => YTPlayerInstance;
@@ -268,7 +269,7 @@ function useInvitationMusic(enabled: boolean) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const readyRef = useRef(false);
   const unavailableRef = useRef(false);
-  const startWhenReadyRef = useRef(false);
+  const startWhenReadyRef = useRef(true);
   const userTurnedOffRef = useRef(false);
   const wasPlayingBeforeHideRef = useRef(false);
   const isPlayingRef = useRef(false);
@@ -386,6 +387,28 @@ function useInvitationMusic(enabled: boolean) {
         audio.addEventListener('error', onAudioError);
         readyRef.current = true;
 
+        if (
+          startWhenReadyRef.current &&
+          !userTurnedOffRef.current &&
+          !unavailableRef.current &&
+          !document.hidden
+        ) {
+          startWhenReadyRef.current = false;
+          applyVolume(0);
+          audio
+            .play()
+            ?.then(() => {
+              if (!disposed && !userTurnedOffRef.current) {
+                syncPlaying(true);
+                fadeVolume(0, MUSIC.volume, 1.2);
+              }
+            })
+            .catch(() => {
+              cancelFade();
+              syncPlaying(false);
+            });
+        }
+
         return () => {
           disposed = true;
           cancelFade();
@@ -421,7 +444,7 @@ function useInvitationMusic(enabled: boolean) {
           height: 1,
           videoId: MUSIC.youtubeId,
           playerVars: {
-            autoplay: 0,
+            autoplay: 1,
             controls: 0,
             disablekb: 1,
             fs: 0,
@@ -449,8 +472,6 @@ function useInvitationMusic(enabled: boolean) {
                   fadingOutRef.current = false;
                   event.target.unMute();
                   event.target.playVideo();
-                  syncPlaying(true);
-                  fadeVolume(0, MUSIC.volume, 1.2);
                 }
               } catch {
                 // Ignore player ready errors
@@ -468,7 +489,14 @@ function useInvitationMusic(enabled: boolean) {
                 }
                 if (event.data === YTS.PLAYING) {
                   if (!fadingOutRef.current) {
+                    startWhenReadyRef.current = false;
                     syncPlaying(true);
+                    if (
+                      currentVolumeRef.current < MUSIC.volume &&
+                      fadeRafRef.current === null
+                    ) {
+                      fadeVolume(currentVolumeRef.current, MUSIC.volume, 1.2);
+                    }
                   }
                 } else if (
                   event.data === YTS.PAUSED ||
@@ -480,6 +508,12 @@ function useInvitationMusic(enabled: boolean) {
               } catch {
                 // Ignore state change errors
               }
+            },
+            onAutoplayBlocked: () => {
+              if (disposed) return;
+              cancelFade();
+              startWhenReadyRef.current = false;
+              syncPlaying(false);
             },
             onError: (event) => {
               if (disposed) return;
@@ -596,9 +630,16 @@ function useInvitationMusic(enabled: boolean) {
         const audio = audioRef.current;
         if (!audio) return;
         applyVolume(0);
-        audio.play()?.catch(() => {});
-        syncPlaying(true);
-        fadeVolume(0, MUSIC.volume, 1.2);
+        audio
+          .play()
+          ?.then(() => {
+            syncPlaying(true);
+            fadeVolume(0, MUSIC.volume, 1.2);
+          })
+          .catch(() => {
+            cancelFade();
+            syncPlaying(false);
+          });
         return;
       }
 
@@ -606,7 +647,6 @@ function useInvitationMusic(enabled: boolean) {
         playerRef.current.unMute?.();
         applyVolume(0);
         playerRef.current.playVideo?.();
-        syncPlaying(true);
         fadeVolume(0, MUSIC.volume, 1.2);
       } else {
         startWhenReadyRef.current = true;
@@ -614,7 +654,38 @@ function useInvitationMusic(enabled: boolean) {
     } catch {
       // Ensure door animation always proceeds even if music fails
     }
-  }, [applyVolume, fadeVolume, syncPlaying]);
+  }, [applyVolume, cancelFade, fadeVolume, syncPlaying]);
+
+  useEffect(() => {
+    if (!enabled) return;
+
+    const unlockOnGesture = (event: Event) => {
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest('[data-music-toggle="true"]')
+      ) {
+        return;
+      }
+      if (
+        !isPlayingRef.current &&
+        !userTurnedOffRef.current &&
+        !unavailableRef.current &&
+        !document.hidden
+      ) {
+        startOnFirstTap();
+      }
+    };
+
+    window.addEventListener('pointerdown', unlockOnGesture, { capture: true });
+    window.addEventListener('keydown', unlockOnGesture, { capture: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockOnGesture, {
+        capture: true,
+      });
+      window.removeEventListener('keydown', unlockOnGesture, { capture: true });
+    };
+  }, [enabled, startOnFirstTap]);
 
   const toggleMusic = useCallback(() => {
     try {
@@ -1425,6 +1496,7 @@ export default function WeddingInvitationStage({
           {/* Top-right sound toggle */}
           <button
             type="button"
+            data-music-toggle="true"
             onClick={(e) => {
               e.stopPropagation();
               toggleMusic();
@@ -1467,17 +1539,6 @@ export default function WeddingInvitationStage({
                 <line x1="16" y1="9" x2="22" y2="15" />
               </svg>
             )}
-          </button>
-
-          {/* Bottom-left Arabic pill */}
-          <button
-            type="button"
-            onClick={(e) => e.stopPropagation()}
-            aria-label="Arabic language"
-            className="pointer-events-auto absolute safe-bottom-control left-[4%] flex items-center gap-[5px] px-3 py-1.5 rounded-full bg-[rgba(255,240,232,0.8)] backdrop-blur-md text-[#5A4630] text-[12px] leading-none font-medium cursor-pointer transition-opacity duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5A4630]/50"
-          >
-            <Globe className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} />
-            <span>Arabic</span>
           </button>
         </div>
 

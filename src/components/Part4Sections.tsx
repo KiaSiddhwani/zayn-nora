@@ -653,6 +653,81 @@ function SectionHClosing({
   );
 }
 
+function SectionFooterCredits({
+  scrollerRef,
+  prefersReducedMotion,
+}: {
+  scrollerRef: RefObject<HTMLDivElement | null>;
+  prefersReducedMotion: boolean;
+}) {
+  const footerRef = useRef<HTMLElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    if (!content) return;
+    if (prefersReducedMotion) {
+      gsap.set(content, { opacity: 1, y: 0 });
+    } else {
+      gsap.set(content, { opacity: 0, y: 14 });
+    }
+  }, [prefersReducedMotion]);
+
+  useEffect(() => {
+    if (prefersReducedMotion) return;
+    const footer = footerRef.current;
+    const content = contentRef.current;
+    if (!footer || !content) return;
+
+    let tween: gsap.core.Tween | null = null;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries[0]?.isIntersecting) return;
+        observer.disconnect();
+        tween = gsap.to(content, {
+          opacity: 1,
+          y: 0,
+          duration: 0.9,
+          ease: 'power2.out',
+        });
+      },
+      { root: scrollerRef.current ?? null, threshold: 0.2 }
+    );
+    observer.observe(footer);
+    return () => {
+      observer.disconnect();
+      tween?.kill();
+    };
+  }, [prefersReducedMotion, scrollerRef]);
+
+  return (
+    <footer ref={footerRef} className="credits-footer">
+      <div ref={contentRef} className="w-full flex flex-col items-center">
+        <p className="credits-label">Design by</p>
+        <p className="credits-names">Invite Vid &amp; M.Art Studio</p>
+        <div className="credits-logos">
+          <div className="credits-logo-card">
+            <img
+              src="/assets/aistudio/WhatsApp_Image_2026-11-30_at_5.08.39_PM_384f57c7.jpeg"
+              alt="Invite Vid logo"
+              draggable={false}
+              className="credits-logo-img credits-logo-img--invitevid"
+            />
+          </div>
+          <div className="credits-logo-card">
+            <img
+              src="/assets/aistudio/mart-logo1_d4626084.png"
+              alt="M.Art Studio logo"
+              draggable={false}
+              className="credits-logo-img credits-logo-img--mart"
+            />
+          </div>
+        </div>
+      </div>
+    </footer>
+  );
+}
+
 export default function Part4Sections({
   config,
   scrollerRef,
@@ -768,6 +843,12 @@ export default function Part4Sections({
       {/* H) Closing Message & End of Page */}
       <SectionHClosing
         config={config}
+        scrollerRef={scrollerRef}
+        prefersReducedMotion={prefersReducedMotion}
+      />
+
+      {/* Footer Credits */}
+      <SectionFooterCredits
         scrollerRef={scrollerRef}
         prefersReducedMotion={prefersReducedMotion}
       />
